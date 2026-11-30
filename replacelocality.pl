@@ -52,6 +52,8 @@ foreach my $tempinputfile (@inputfiles) {
 				}
 			}
 			if (exists($table{'locality'}) && exists($replacetable{$table{'locality'}}) && exists($table{'date'}) && exists($table{'time'}) && (exists($table{'sterivex1'}) || exists($table{'sterivex2'}) || exists($table{'sterivexNC'}))) {
+				$table{'date'} =~ s/[\/\:]/-/g;
+				$table{'time'} =~ s/[\/\-]/:/g;
 				$table{'locality'} = $replacetable{$table{'locality'}};
 				my $t = Time::Piece->strptime($table{'date'} . 'T' . $table{'time'} . '+0900', '%Y-%m-%dT%H:%M%z');
 				$table{'samplename'} = $t->strftime('%Y%m%dT%H%M-') . $table{'locality'};

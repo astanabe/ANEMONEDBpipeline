@@ -716,7 +716,12 @@ _END
 								print($filehandleoutput1 "</table></div>");
 								close($filehandleoutput1);
 								# make or update sample page
-								system("wp post update --post_author=1 --post_type='sample' --comment_status='closed' --ping_status='closed' --post_status='publish' --post_title='$sample' --post_date_gmt='$sampletable{'collection_date_utc'}' --post_date='$sampletable{'collection_date_local'}' --post_excerpt='$locus metabarcoding sample by $sampletable{'correspondence'}' $sampleid $inputfolder/$locus/$team/$project/$run/$sample/wordpress.html");
+								my $temp_post_date = $sampletable{'collection_date_local'};
+								$temp_post_date =~ s/^(\d\d\d\d-\d\d-\d\d)T(\d\d:\d\d:\d\d)\+09:00$/$1 $2/;
+								my $temp_post_date_gmt = $sampletable{'collection_date_utc'};
+								$temp_post_date_gmt =~ s/^(\d\d\d\d-\d\d-\d\d)T(\d\d:\d\d:\d\d)Z$/$1 $2/;
+								my $temp_correspondence = $sampletable{'correspondence'};
+								system("wp post update --post_author=1 --post_type='sample' --comment_status='closed' --ping_status='closed' --post_status='publish' --post_title='$sample' --post_date_gmt='$temp_post_date_gmt' --post_date='$temp_post_date' --post_excerpt='$locus metabarcoding sample by $temp_correspondence' $sampleid '$inputfolder/$locus/$team/$project/$run/$sample/wordpress.html'");
 								unlink("$inputfolder/$locus/$team/$project/$run/$sample/wordpress.html");
 								exit;
 							}

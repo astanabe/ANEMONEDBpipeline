@@ -239,10 +239,14 @@ foreach my $line (keys(%table)) {
 					$sampletable{$samplename}{$sampleinfo} = 'filtering water, adding RNAlater to the filter, storing in freezer';
 				}
 				elsif ($sampleinfo eq 'collection_date' && exists($table{$line}{'date'}) && exists($table{$line}{'time'})) {
-					$sampletable{$samplename}{$sampleinfo} = $table{$line}{'date'} . 'T' . $table{$line}{'time'} . ':00+09:00';
+					my $t = Time::Piece->strptime($table{$line}{'date'} . 'T' . $table{$line}{'time'} . '+0900', '%Y-%m-%dT%H:%M%z');
+					$t = $t + 9*3600;
+					$sampletable{$samplename}{$sampleinfo} = $t->strftime('%Y-%m-%dT%H:%M:00+09:00');
 				}
 				elsif ($sampleinfo eq 'collection_date_local' && exists($table{$line}{'date'}) && exists($table{$line}{'time'})) {
-					$sampletable{$samplename}{$sampleinfo} = $table{$line}{'date'} . 'T' . $table{$line}{'time'} . ':00+09:00';
+					my $t = Time::Piece->strptime($table{$line}{'date'} . 'T' . $table{$line}{'time'} . '+0900', '%Y-%m-%dT%H:%M%z');
+					$t = $t + 9*3600;
+					$sampletable{$samplename}{$sampleinfo} = $t->strftime('%Y-%m-%dT%H:%M:00+09:00');
 				}
 				elsif ($sampleinfo eq 'collection_date_utc' && exists($table{$line}{'date'}) && exists($table{$line}{'time'})) {
 					my $t = Time::Piece->strptime($table{$line}{'date'} . 'T' . $table{$line}{'time'} . '+0900', '%Y-%m-%dT%H:%M%z');
