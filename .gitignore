@@ -9,3 +9,5 @@ tempdist*.tsv
 community_*.tsv
 # files kept out of the repository
 negativeseqidlist_MiFish.txt
+# configuration tables for composemembersdistfiles.sh
+membersconf/
