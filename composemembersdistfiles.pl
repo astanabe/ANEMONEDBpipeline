@@ -1,92 +1,59 @@
 use strict;
 use Cwd 'getcwd';
-use Time::Piece;
+use Digest::MD5;
+use File::Path 'make_path';
 use utf8;
 use open ':encoding(utf8)';
 use open ':std';
+
+# Usage (run in locus folder, i.e. team/project/run/locus):
+#   perl composemembersdistfiles.pl samplename2organizationtable... outputfolder
+#     compose files of this run under outputfolder/organization/organization/locus/team/project/projectrun/samplename
+#   perl composemembersdistfiles.pl --list samplename2organizationtable...
+#     do not compose and print the following lines to STDOUT
+#       fingerprint<TAB>MD5 of the state of input files and sample assignment
+#       organization<TAB>samplename   (samples to be output)
+#       ?<TAB>samplename              (samples not listed in the table)
+# Samples whose organization is "-" in the table are never output.
+
+# change this value to force recomposing of all runs
+my $formatversion = 1;
 
 my $numthreads = 16;
 
 my $filehandleinput1;
 my $filehandleoutput1;
 
-my @inputfiles;
-for (my $i = 0; $i < (scalar(@ARGV) - 1); $i ++) {
-	$inputfiles[$i] = $ARGV[$i];
+my $listmode = 0;
+if (@ARGV && $ARGV[0] eq '--list') {
+	$listmode = 1;
+	shift(@ARGV);
 }
-my $outputfolder = $ARGV[-1];
-my $solutionvoltable = 'solutionvoltable.tsv';
-my $watervoltable = 'watervoltable.tsv';
-my $stdconctable = 'stdconctable.tsv';
+my @inputfiles;
+my $outputfolder;
+if ($listmode) {
+	@inputfiles = @ARGV;
+}
+else {
+	for (my $i = 0; $i < (scalar(@ARGV) - 1); $i ++) {
+		$inputfiles[$i] = $ARGV[$i];
+	}
+	$outputfolder = $ARGV[-1];
+}
+if (!@inputfiles) {
+	die(__LINE__ . ": Input file was not given.\n");
+}
 my $blanklist = 'blanklist.txt';
 my $negativesamplelist = 'negativesamplelist.txt';
 my $replicatelist = 'replicatelist.txt';
+my @communityfiles = ('community_qc_target.tsv', 'community_qc3nn_target.tsv', 'community_qc_nontarget.tsv', 'community_qc3nn_nontarget.tsv', 'community_standard.tsv');
+my @taxranks = ('phylum', 'class', 'order', 'family', 'genus', 'species');
 
-my %solutionvol;
-my %watervol;
-my %stdconc;
 my %blank;
 my %negativesample;
 my %parentsample;
 my %daughtersample;
 {
-	if (-e $stdconctable) {
-		my $lineno = 1;
-		my @label;
-		open($filehandleinput1, "< $stdconctable") or die(__LINE__ . ": Cannot open \"$stdconctable\".\n");
-		while (<$filehandleinput1>) {
-			s/\r?\n?$//;
-			my @row = split(/\t/, $_);
-			if ($lineno == 1 && scalar(@row) > 2 && $_ !~ /\t(?:\d+|\d+\.\d+)\t/ && $_ !~ /\t(?:\d+|\d+\.\d+)$/) {
-				@label = @row;
-			}
-			elsif ($lineno > 1 && @label && scalar(@row) >= scalar(@label)) {
-				for (my $i = 1; $i < scalar(@label); $i ++) {
-					if ($row[$i] =~ /^(?:\d+|\d+\.\d+)$/) {
-						$stdconc{$row[0]}{$label[$i]} = $row[$i];
-					}
-					else {
-						die(__LINE__ . ": \"$stdconctable\" is invalid.\n");
-					}
-				}
-			}
-			elsif (!@label && scalar(@row) == 2 && $row[1] =~ /^(?:\d+|\d+\.\d+)$/) {
-				$stdconc{$row[0]} = $row[1];
-			}
-			elsif (!@label && scalar(@row) == 3 && $row[2] =~ /^(?:\d+|\d+\.\d+)$/) {
-				$stdconc{$row[0]}{$row[1]} = $row[2];
-			}
-			elsif (@row) {
-				die(__LINE__ . ": \"$stdconctable\" is invalid.\n");
-			}
-			$lineno ++;
-		}
-		close($filehandleinput1);
-	}
-	if (-e $solutionvoltable) {
-		open($filehandleinput1, "< $solutionvoltable") or die(__LINE__ . ": Cannot open \"$solutionvoltable\".\n");
-		while (<$filehandleinput1>) {
-			s/\r?\n?$//;
-			my @row = split(/\t/, $_);
-			if (scalar(@row) >= 2) {
-				my $tempsamplename = shift(@row);
-				@{$solutionvol{$tempsamplename}} = @row;
-			}
-		}
-		close($filehandleinput1);
-	}
-	if (-e $watervoltable) {
-		open($filehandleinput1, "< $watervoltable") or die(__LINE__ . ": Cannot open \"$watervoltable\".\n");
-		while (<$filehandleinput1>) {
-			s/\r?\n?$//;
-			my @row = split(/\t/, $_);
-			if (scalar(@row) >= 2) {
-				my $tempsamplename = shift(@row);
-				@{$watervol{$tempsamplename}} = @row;
-			}
-		}
-		close($filehandleinput1);
-	}
 	if (-e $blanklist) {
 		open($filehandleinput1, "< $blanklist") or die(__LINE__ . ": Cannot open \"$blanklist\".\n");
 		while (<$filehandleinput1>) {
@@ -138,7 +105,7 @@ my @samplenames;
 		@samplenames = sort({$a cmp $b} keys(%samplenames));
 	}
 	else {
-		die(__LINE__ . "\"community_qc3nn_target.tsv\" does not exist.\n");
+		die(__LINE__ . ": \"community_qc3nn_target.tsv\" does not exist.\n");
 	}
 }
 my $root = getcwd();
@@ -189,145 +156,200 @@ foreach my $line (keys(%table)) {
 	}
 }
 
-{
-	my $child = 0;
-	$| = 1;
-	$? = 0;
-	if (!-e $outputfolder) {
-		mkdir($outputfolder);
+# select samples to be output
+my @outputsamplenames;
+my @unassignedsamplenames;
+foreach my $samplename (@samplenames) {
+	if (!exists($samplename2organization{$samplename})) {
+		push(@unassignedsamplenames, $samplename);
 	}
+	elsif ($samplename2organization{$samplename} ne '-') {
+		push(@outputsamplenames, $samplename);
+	}
+}
+
+# find source file of each community file
+my %communitysource;
+foreach my $communityfile (@communityfiles) {
+	my $tempcommunityfile = $communityfile;
+	$tempcommunityfile =~ s/_target/_fishes/;
+	if (-e $communityfile) {
+		if ((-s $communityfile) > 27) {
+			$communitysource{$communityfile} = $communityfile;
+		}
+	}
+	elsif (-e $tempcommunityfile) {
+		if ((-s $tempcommunityfile) > 27) {
+			$communitysource{$communityfile} = $tempcommunityfile;
+		}
+	}
+}
+
+if ($listmode) {
+	my $md5 = Digest::MD5->new;
+	$md5->add("formatversion\t$formatversion\n");
+	foreach my $communityfile (@communityfiles) {
+		$md5->add("$communityfile\t" . &fileState($communitysource{$communityfile}) . "\n");
+	}
+	foreach my $samplename (@outputsamplenames) {
+		$md5->add("sample\t$samplename2organization{$samplename}\t$samplename\t" . exists($blank{$samplename}) . "\t" . exists($negativesample{$samplename}) . "\n");
+		foreach my $fastqfile (&getFASTQFiles($samplename)) {
+			$md5->add("$fastqfile\t" . &fileState("demultiplexed/$fastqfile") . "\n");
+		}
+		foreach my $taxrank (@taxranks) {
+			$md5->add("$samplename/$taxrank.png\t" . &fileState("$samplename/$taxrank.png") . "\n");
+		}
+	}
+	print(STDOUT "fingerprint\t" . $md5->hexdigest . "\n");
+	foreach my $samplename (@outputsamplenames) {
+		print(STDOUT "$samplename2organization{$samplename}\t$samplename\n");
+	}
+	foreach my $samplename (@unassignedsamplenames) {
+		print(STDOUT "?\t$samplename\n");
+	}
+	exit(0);
+}
+
+# make run folders before forking to avoid race condition
+my %runfolder;
+{
 	if (-e $outputfolder && !-d $outputfolder) {
 		die(__LINE__ . ": \"$outputfolder\" is not a directory.\n");
 	}
-	foreach my $samplename (@samplenames) {
-		if (my $pid = fork()) {
-			$child ++;
-			if ($child == $numthreads) {
-				if (wait == -1) {
-					$child = 0;
-				} else {
-					$child --;
-				}
+	foreach my $samplename (@outputsamplenames) {
+		my $organization = $samplename2organization{$samplename};
+		if (!exists($runfolder{$organization})) {
+			$runfolder{$organization} = "$outputfolder/$organization/$organization/$locus/$team/$project/$project$run";
+			if (!-d $runfolder{$organization}) {
+				make_path($runfolder{$organization});
 			}
-			if ($?) {
-				die(__LINE__ . "\n");
+			if (!-d $runfolder{$organization}) {
+				die(__LINE__ . ": Cannot make \"$runfolder{$organization}\".\n");
+			}
+		}
+	}
+}
+
+{
+	my $child = 0;
+	my $failed = 0;
+	$| = 1;
+	foreach my $samplename (@outputsamplenames) {
+		my $pid = fork();
+		if (!defined($pid)) {
+			die(__LINE__ . ": Cannot fork.\n");
+		}
+		elsif ($pid) {
+			$child ++;
+			if ($child >= $numthreads) {
+				if (wait != -1) {
+					$child --;
+					if ($?) {
+						$failed = 1;
+					}
+				}
+				else {
+					$child = 0;
+				}
 			}
 			next;
 		}
 		else {
-			if (!exists($samplename2organization{$samplename})) {
-				#$samplename2organization{$samplename} = 'OTHERS';
-				exit;
+			my $samplefolder = "$runfolder{$samplename2organization{$samplename}}/$samplename";
+			if (-e $samplefolder) {
+				die(__LINE__ . ": \"$samplename\" was multiply used.\n");
 			}
-			if (!-e "$outputfolder/$samplename2organization{$samplename}") {
-				if (!mkdir("$outputfolder/$samplename2organization{$samplename}")) {
-					die(__LINE__ . ": Cannot make \"$outputfolder/$samplename2organization{$samplename}\".\n");
+			if (!mkdir($samplefolder)) {
+				die(__LINE__ . ": Cannot make \"$samplefolder\".\n");
+			}
+			foreach my $fastqfile (&getFASTQFiles($samplename)) {
+				if (-e "demultiplexed/$fastqfile") {
+					&runCommand('cp ' . &quote("demultiplexed/$fastqfile") . ' ' . &quote("$samplefolder/$fastqfile"));
 				}
 			}
-			if (!-e "$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}") {
-				if (!mkdir("$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}")) {
-					die(__LINE__ . ": Cannot make \"$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}\".\n");
+			foreach my $taxrank (@taxranks) {
+				if (-e "$samplename/$taxrank.png") {
+					&runCommand('cp ' . &quote("$samplename/$taxrank.png") . ' ' . &quote("$samplefolder/wordcloud.$taxrank.png"));
 				}
 			}
-			if (!-e "$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus") {
-				if (!mkdir("$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus")) {
-					die(__LINE__ . ": Cannot make \"$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus\".\n");
-				}
-			}
-			if (!-e "$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team") {
-				if (!mkdir("$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team")) {
-					die(__LINE__ . ": Cannot make \"$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team\".\n");
-				}
-			}
-			if (!-e "$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project") {
-				if (!mkdir("$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project")) {
-					die(__LINE__ . ": Cannot make \"$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project\".\n");
-				}
-			}
-			if (!-e "$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run") {
-				if (!mkdir("$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run")) {
-					die(__LINE__ . ": Cannot make \"$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run\".\n");
-				}
-			}
-			if (!-e "$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename") {
-				if (!mkdir("$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename")) {
-					die(__LINE__ . ": Cannot make \"$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename\".\n");
-				}
-				foreach my $strand ('.forward', '.reverse', '') {
-					if ($daughtersample{$samplename}) {
-						foreach my $daughtersample (@{$daughtersample{$samplename}}) {
-							if (-e "demultiplexed/$daughtersample$strand.fastq.xz") {
-								system("cp demultiplexed/$daughtersample$strand.fastq.xz $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/$daughtersample$strand.fastq.xz");
-							}
-						}
+			foreach my $communityfile (@communityfiles) {
+				if ($communitysource{$communityfile}) {
+					&runCommand('head -n 1 ' . &quote($communitysource{$communityfile}) . ' > ' . &quote("$samplefolder/$communityfile"));
+					# grep returns 1 if this sample has no row
+					system('grep -P ' . &quote('^\\Q' . $samplename . '\\E\\t') . ' ' . &quote($communitysource{$communityfile}) . ' >> ' . &quote("$samplefolder/$communityfile"));
+					if (($? >> 8) > 1 || ($? & 127)) {
+						die(__LINE__ . ": Cannot extract \"$samplename\" from \"$communitysource{$communityfile}\".\n");
 					}
-					elsif (-e "demultiplexed/$samplename$strand.fastq.xz") {
-						system("cp demultiplexed/$samplename$strand.fastq.xz $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/$samplename$strand.fastq.xz");
-					}
-				}
-				if (-e "$samplename/phylum.png") {
-					system("cp $samplename/phylum.png $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/wordcloud.phylum.png");
-				}
-				if (-e "$samplename/class.png") {
-					system("cp $samplename/class.png $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/wordcloud.class.png");
-				}
-				if (-e "$samplename/order.png") {
-					system("cp $samplename/order.png $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/wordcloud.order.png");
-				}
-				if (-e "$samplename/family.png") {
-					system("cp $samplename/family.png $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/wordcloud.family.png");
-				}
-				if (-e "$samplename/genus.png") {
-					system("cp $samplename/genus.png $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/wordcloud.genus.png");
-				}
-				if (-e "$samplename/species.png") {
-					system("cp $samplename/species.png $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/wordcloud.species.png");
-				}
-				foreach my $communityfile ('community_qc_target.tsv', 'community_qc3nn_target.tsv', 'community_qc_nontarget.tsv', 'community_qc3nn_nontarget.tsv', 'community_standard.tsv') {
-					my $tempcommunityfile = $communityfile;
-					$tempcommunityfile =~ s/_target/_fishes/;
-					if (-e "$communityfile") {
-						if ((-s "$communityfile") > 27) {
-							system("head -n 1 $communityfile > $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/$communityfile");
-							system("grep -P '^$samplename\\t' $communityfile >> $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/$communityfile");
-						}
-					}
-					elsif (-e "$tempcommunityfile") {
-						if ((-s "$tempcommunityfile") > 27) {
-							system("head -n 1 $tempcommunityfile > $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/$communityfile");
-							system("grep -P '^$samplename\\t' $tempcommunityfile >> $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/$communityfile");
-						}
-					}
-					if (-e "$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/$communityfile") {
-						system("xz -q9e $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/$communityfile");
-					}
-				}
-				if (exists($blank{$samplename})) {
-					open($filehandleoutput1, "> $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/README.txt") or die(__LINE__ . ": Cannot open \"$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/README.txt\".\n");
-					print($filehandleoutput1 "This sample is FIELD BLANK. DO NOT USE for normal analysis.");
-					close($filehandleoutput1);
-				}
-				elsif (exists($negativesample{$samplename})) {
-					open($filehandleoutput1, "> $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/README.txt") or die(__LINE__ . ": Cannot open \"$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/README.txt\".\n");
-					print($filehandleoutput1 "This sample is NEGATIVE CONTROL and/or ERRONEOUS SAMPLE. DO NOT USE for normal analysis.");
-					close($filehandleoutput1);
-				}
-				if ($samplename =~ /__[ACGT]+\+[ACGT]+__/) {
-					open($filehandleoutput1, "> $outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/README.txt") or die(__LINE__ . ": Cannot open \"$outputfolder/$samplename2organization{$samplename}/$samplename2organization{$samplename}/$locus/$team/$project/$project$run/$samplename/README.txt\".\n");
-					print($filehandleoutput1 "This sample may be caused by index-hopping. DO NOT USE for normal analysis.");
-					close($filehandleoutput1);
+					&runCommand('xz -q9e ' . &quote("$samplefolder/$communityfile"));
 				}
 			}
-			else {
-				print(STDERR __LINE__ . ": \"$samplename\" ($samplename) was multiply used.\n");
+			my $readme;
+			if (exists($blank{$samplename})) {
+				$readme = 'This sample is FIELD BLANK. DO NOT USE for normal analysis.';
 			}
-			exit;
+			elsif (exists($negativesample{$samplename})) {
+				$readme = 'This sample is NEGATIVE CONTROL and/or ERRONEOUS SAMPLE. DO NOT USE for normal analysis.';
+			}
+			if ($samplename =~ /__[ACGT]+\+[ACGT]+__/) {
+				$readme = 'This sample may be caused by index-hopping. DO NOT USE for normal analysis.';
+			}
+			if ($readme) {
+				open($filehandleoutput1, "> $samplefolder/README.txt") or die(__LINE__ . ": Cannot open \"$samplefolder/README.txt\".\n");
+				print($filehandleoutput1 $readme);
+				close($filehandleoutput1);
+			}
+			exit(0);
 		}
 	}
+	# join
+	while (wait != -1) {
+		if ($?) {
+			$failed = 1;
+		}
+	}
+	if ($failed) {
+		die(__LINE__ . ": Cannot make distfiles correctly.\n");
+	}
 }
-# join
-while (wait != -1) {
-	if ($?) {
-		die(__LINE__ . ': Cannot make distfiles correctly.' . "\n");
+
+# FASTQ file names of a sample (file names of replicates if replicatelist.txt lists the sample)
+sub getFASTQFiles {
+	my $samplename = shift(@_);
+	my @fastqfiles;
+	foreach my $strand ('.forward', '.reverse', '') {
+		if ($daughtersample{$samplename}) {
+			foreach my $daughtersample (@{$daughtersample{$samplename}}) {
+				push(@fastqfiles, "$daughtersample$strand.fastq.xz");
+			}
+		}
+		else {
+			push(@fastqfiles, "$samplename$strand.fastq.xz");
+		}
+	}
+	return(@fastqfiles);
+}
+
+# size and modification time of a file
+sub fileState {
+	my $filename = shift(@_);
+	if (defined($filename) && -e $filename) {
+		my @stat = stat($filename);
+		return("$stat[7]\t$stat[9]");
+	}
+	else {
+		return('none');
+	}
+}
+
+sub quote {
+	my $string = shift(@_);
+	$string =~ s/'/'\\''/g;
+	return("'" . $string . "'");
+}
+
+sub runCommand {
+	my $command = shift(@_);
+	if (system($command)) {
+		die(__LINE__ . ": \"$command\" failed.\n");
 	}
 }
