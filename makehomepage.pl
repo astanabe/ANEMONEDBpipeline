@@ -193,7 +193,7 @@ foreach my $locus (@loci) {
 }
 {
 	open($filehandleoutput1, "> Home.html") or die(__LINE__ . ": Cannot open \"Home.html\"\n");
-	print($filehandleoutput1 "[if-logout]<p>ANEMONE DB is a database for biodiversity surveys based on environmental DNA metabarcoding. It is managed by Dr. Michio Kondoh, Ecological Integration Lab. at Tohoku University.</p><p><a href=\"/login/\">Link to login page.</a></p><p><a href=\"/register/\">Link to registration page.</a></p>");
+	print($filehandleoutput1 "<p>ANEMONE DB is a database for biodiversity surveys based on environmental DNA metabarcoding. It is managed by Dr. Michio Kondoh, Ecological Integration Lab. at Tohoku University.</p><p><a href=\"/login/\">Link to login page.</a></p><p><a href=\"/register/\">Link to registration page.</a></p>");
 	foreach my $locus (@loci) {
 		open($filehandleinput1, "< $locus.html") or die(__LINE__ . ": Cannot open \"$locus.html\".");
 		while (<$filehandleinput1>) {
@@ -206,16 +206,6 @@ foreach my $locus (@loci) {
 		}
 		close($filehandleinput1);
 	}
-	print($filehandleoutput1 "[/if-logout][if-login]");
-	foreach my $locus (@loci) {
-		open($filehandleinput1, "< $locus.html") or die(__LINE__ . ": Cannot open \"$locus.html\".");
-		while (<$filehandleinput1>) {
-			s/<h2>List of submaps<\/h2>.+//;
-			print($filehandleoutput1 $_);
-		}
-		close($filehandleinput1);
-	}
-	print($filehandleoutput1 "<h2>List of top-level metabarcoding maps</h2>[pagelist post_type=\"map\" depth=\"1\" post_status=\"publish\" sort_column=\"menu_order,post_title\" sort_order=\"asc\"][/if-login]");
 	close($filehandleoutput1);
 	my $pages = `wp post list --post_type='page' --format=csv --fields=ID,post_name`;
 	if ($pages !~ /\d+,home\n/) {
@@ -224,6 +214,28 @@ foreach my $locus (@loci) {
 	elsif ($pages =~ /(\d+),home\n/) {
 		my $homeid = $1;
 		system("wp post update --post_type='page' --post_author=1 --comment_status='closed' --ping_status='closed' --post_status='publish' --post_title='Home' --post_excerpt='' $homeid Home.html \&");
+	}
+}
+{
+	open($filehandleoutput1, "> Loggedin-Home.html") or die(__LINE__ . ": Cannot open \"Loggedin-Home.html\"\n");
+	print($filehandleoutput1 '<p>If you use data from the ANEMONE DB in your research or publications, please include the following statement: <q>This work utilized the ANEMONE DB [https://db.anemone.bio/].</q></p>');
+	foreach my $locus (@loci) {
+		open($filehandleinput1, "< $locus.html") or die(__LINE__ . ": Cannot open \"$locus.html\".");
+		while (<$filehandleinput1>) {
+			s/<h2>List of submaps<\/h2>.+//;
+			print($filehandleoutput1 $_);
+		}
+		close($filehandleinput1);
+	}
+	print($filehandleoutput1 "<h2>List of top-level metabarcoding maps</h2>[pagelist post_type=\"map\" depth=\"1\" post_status=\"publish\" sort_column=\"menu_order,post_title\" sort_order=\"asc\"]");
+	close($filehandleoutput1);
+	my $pages = `wp post list --post_type='page' --format=csv --fields=ID,post_name`;
+	if ($pages !~ /\d+,loggedin-home\n/) {
+		system("wp post create --post_author=1 --post_type='page' --comment_status='closed' --ping_status='closed' --post_status='publish' --post_title='Loggedin Home' --post_excerpt='' Loggedin-Home.html \&");
+	}
+	elsif ($pages =~ /(\d+),loggedin-home\n/) {
+		my $loggedinhomeid = $1;
+		system("wp post update --post_type='page' --post_author=1 --comment_status='closed' --ping_status='closed' --post_status='publish' --post_title='Loggedin Home' --post_excerpt='' $loggedinhomeid Loggedin-Home.html \&");
 	}
 }
 
