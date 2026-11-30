@@ -293,7 +293,7 @@ fi
 
 echo $LINENO
 
-# Remove chimeras using UCHIME3
+# Remove chimeras using uchime3_denovo
 if ! test -d "$tempfolder/$locus/chimeraremoved1" && ! test -d "$runfolder/$locus/chimeraremoved1"; then
 clremovechimev \
 --mode=denovo \
@@ -313,7 +313,7 @@ clclusterstdv \
 "$tempfolder/$locus/chimeraremoved1" \
 "$tempfolder/$locus/stdclustered" || exit $?
 fi
-# Remove chimeras using UCHIME3
+# Remove chimeras using uchime_ref
 if test -n "$referencedb"; then
 if ! test -d "$tempfolder/$locus/chimeraremoved2" && ! test -d "$runfolder/$locus/chimeraremoved2"; then
 clremovechimev \
@@ -326,7 +326,7 @@ clremovechimev \
 fi
 fi
 else
-# Remove chimeras using UCHIME3
+# Remove chimeras using uchime_ref
 if test -n "$referencedb"; then
 if ! test -d "$tempfolder/$locus/chimeraremoved2" && ! test -d "$runfolder/$locus/chimeraremoved2"; then
 clremovechimev \
