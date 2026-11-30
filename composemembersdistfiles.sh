@@ -17,6 +17,8 @@
 #                            (samples of index-hopping and "other" are not listed)
 # Rows of these 2 files can be copied to sample2organization.tsv after filling organization.
 # Samples which are not listed in sample2organization.tsv are never output.
+# Samples listed in negativesamplelist.txt and not listed in blanklist.txt of each locus folder are never output
+# (output of such samples made in the past is deleted). Samples listed in blanklist.txt (field blanks) are output.
 
 # ---------- settings (can be overridden by environment variables) ----------
 # folder containing team folders and scripts
@@ -205,6 +207,7 @@ nskipped=0
 nfailed=0
 nnoresult=0
 : > "$tmpdir/unassigned"
+: > "$tmpdir/excluded"
 for team in $teams
 do
 	# runs of old folder layout (results are placed in run folder) are not supported
@@ -239,7 +242,8 @@ do
 				continue
 			fi
 			fingerprint=`awk -F '\t' '$1 == "fingerprint" {print $2}' "$tmpdir/list"`
-			awk -F '\t' '$1 != "fingerprint" && $1 != "?"' "$tmpdir/list" | sort > "$tmpdir/expected"
+			awk -F '\t' '$1 != "fingerprint" && $1 != "?" && $1 != "!"' "$tmpdir/list" | sort > "$tmpdir/expected"
+			awk -F '\t' '$1 == "!" {print $2}' "$tmpdir/list" >> "$tmpdir/excluded"
 			awk -F '\t' '$1 == "?" {print $2}' "$tmpdir/list" >> "$tmpdir/unassigned"
 			fingerprintfile="$statedir/fingerprint/$locus/$team/$project/$run"
 			if test -e "$fingerprintfile" && test "`cat "$fingerprintfile"`" = "$fingerprint"; then
@@ -512,6 +516,8 @@ grep -v -P '__[ACGT]+\+[ACGT]+__|__other' "$tmpdir/ignored.all" > "$tmpdir/ignor
 nignored=`grep -c . "$tmpdir/ignored.sorted"`
 nindexhopping=`grep -c . "$tmpdir/ignored.all"`
 nindexhopping=`expr $nindexhopping - $nignored`
+# samples listed in negativesamplelist.txt and not listed in blanklist.txt are never output even if they are listed in $sampletable
+nexcluded=`sort -u "$tmpdir/excluded" | grep -c .`
 if test -z "$DRYRUN" && test -z "$RUNFILTER"; then
 	{
 		printf 'samplename\torganization\tsuggestion\n'
@@ -525,13 +531,17 @@ fi
 
 # ---------- summary ----------
 if test -n "$DRYRUN"; then
-	message "finished (dry run): $nupdated runs to be updated, $nadopted to be adopted, $nskipped unchanged, $nfailed failed, $nnoresult without result, $nlinks symbolic links to be changed, $nunassigned unassigned samples, $nignored ignored samples (and $nindexhopping of index-hopping etc.), $nwarnings warnings"
+	message "finished (dry run): $nupdated runs to be updated, $nadopted to be adopted, $nskipped unchanged, $nfailed failed, $nnoresult without result, $nlinks symbolic links to be changed, $nunassigned unassigned samples, $nignored ignored samples (and $nindexhopping of index-hopping etc.), $nexcluded negative samples excluded, $nwarnings warnings"
 else
-	message "finished: $nupdated runs updated, $nadopted adopted, $nskipped unchanged, $nfailed failed, $nnoresult without result, $ncombined combined file sets made, $nlinks symbolic links changed, $nunassigned unassigned samples, $nignored ignored samples (and $nindexhopping of index-hopping etc.), $nwarnings warnings"
+	message "finished: $nupdated runs updated, $nadopted adopted, $nskipped unchanged, $nfailed failed, $nnoresult without result, $ncombined combined file sets made, $nlinks symbolic links changed, $nunassigned unassigned samples, $nignored ignored samples (and $nindexhopping of index-hopping etc.), $nexcluded negative samples excluded, $nwarnings warnings"
 fi
-if test $nunassigned -gt 0 && test -z "$DRYRUN" && test -z "$RUNFILTER"; then
-	echo "Unassigned samples (candidates) are listed in \"$unassignedlist\"."
-	echo "Ignored samples are listed in \"$ignoredlist\"."
+if test -z "$DRYRUN" && test -z "$RUNFILTER"; then
+	if test $nunassigned -gt 0; then
+		echo "Unassigned samples (candidates) are listed in \"$unassignedlist\"."
+	fi
+	if test $nignored -gt 0; then
+		echo "Ignored samples are listed in \"$ignoredlist\"."
+	fi
 fi
 rm -rf "$tmpdir"
 if test -z "$DRYRUN"; then

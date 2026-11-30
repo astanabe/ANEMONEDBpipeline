@@ -14,7 +14,10 @@ use open ':std';
 #       fingerprint<TAB>MD5 of the state of input files and sample assignment
 #       organization<TAB>samplename   (samples to be output)
 #       ?<TAB>samplename              (samples not listed in the table)
+#       !<TAB>samplename              (samples listed in the table but excluded because they are negative samples)
 # Samples whose organization is "-" in the table are never output.
+# Samples listed in negativesamplelist.txt and not listed in blanklist.txt (negative controls of experiments,
+# erroneous samples etc.) are never output. Samples listed in blanklist.txt (field blanks) are output.
 
 # change this value to force recomposing of all runs
 my $formatversion = 1;
@@ -159,8 +162,14 @@ foreach my $line (keys(%table)) {
 # select samples to be output
 my @outputsamplenames;
 my @unassignedsamplenames;
+my @excludedsamplenames;
 foreach my $samplename (@samplenames) {
-	if (!exists($samplename2organization{$samplename})) {
+	if (exists($negativesample{$samplename}) && !exists($blank{$samplename})) {
+		if (exists($samplename2organization{$samplename}) && $samplename2organization{$samplename} ne '-') {
+			push(@excludedsamplenames, $samplename);
+		}
+	}
+	elsif (!exists($samplename2organization{$samplename})) {
 		push(@unassignedsamplenames, $samplename);
 	}
 	elsif ($samplename2organization{$samplename} ne '-') {
@@ -206,6 +215,9 @@ if ($listmode) {
 	}
 	foreach my $samplename (@unassignedsamplenames) {
 		print(STDOUT "?\t$samplename\n");
+	}
+	foreach my $samplename (@excludedsamplenames) {
+		print(STDOUT "!\t$samplename\n");
 	}
 	exit(0);
 }
@@ -286,9 +298,6 @@ my %runfolder;
 			my $readme;
 			if (exists($blank{$samplename})) {
 				$readme = 'This sample is FIELD BLANK. DO NOT USE for normal analysis.';
-			}
-			elsif (exists($negativesample{$samplename})) {
-				$readme = 'This sample is NEGATIVE CONTROL and/or ERRONEOUS SAMPLE. DO NOT USE for normal analysis.';
 			}
 			if ($samplename =~ /__[ACGT]+\+[ACGT]+__/) {
 				$readme = 'This sample may be caused by index-hopping. DO NOT USE for normal analysis.';
