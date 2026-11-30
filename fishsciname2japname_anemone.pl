@@ -7770,8 +7770,16 @@ for (my $i = 0; $i < scalar(@label); $i ++) {
 }
 
 print(STDOUT join("\t", @label) . "\n");
+# cache of converted names (the same names appear in many rows)
+my %rowcache;
 foreach my $row (@table) {
 	my @row = @{$row};
+	my $cachekey = join("\t", $row[$familyrank], $row[$genusrank], $row[$speciesrank]);
+	if (exists($rowcache{$cachekey})) {
+		($row[$familyrank], $row[$genusrank], $row[$speciesrank]) = @{$rowcache{$cachekey}};
+		print(STDOUT join("\t", @row) . "\n");
+		next;
+	}
 	{
 		my $familyname = $row[$familyrank];
 		my @matches;
@@ -7890,6 +7898,7 @@ foreach my $row (@table) {
 			$row[$speciesrank] = "$speciesname ($japname)";
 		}
 	}
+	$rowcache{$cachekey} = [$row[$familyrank], $row[$genusrank], $row[$speciesrank]];
 	print(STDOUT join("\t", @row) . "\n");
 }
 
