@@ -20,6 +20,10 @@
 # Samples listed in negativesamplelist.txt and not listed in blanklist.txt of each locus folder are never output
 # (output of such samples made in the past is deleted). Samples listed in blanklist.txt (field blanks) are output.
 
+# The whole script is enclosed in braces so that the shell reads all of it before running.
+# Otherwise, replacing this file while it is running makes the shell read the rest from a wrong position.
+{
+
 # ---------- settings (can be overridden by environment variables) ----------
 # folder containing team folders and scripts
 projectdir=${PROJECTDIR:-/home/anemone/project}
@@ -550,3 +554,5 @@ fi
 if test $nfailed -gt 0; then
 	exit 1
 fi
+exit 0
+}
