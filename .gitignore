@@ -1,0 +1,11 @@
+# backups
+*.bak
+# server file listings
+ls-al-home-anemone.txt
+ls-alR-home-anemone.txt
+# members' data and tables
+makememberssymlinks.sh
+tempdist*.tsv
+community_*.tsv
+# files kept out of the repository
+negativeseqidlist_MiFish.txt
